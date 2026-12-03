@@ -82,7 +82,7 @@ nav .cta{background:var(--accent);color:#141210;font-weight:700;font-size:.8rem;
 
 /* palco travado */
 .stage{position:relative;height:520vh}
-.stage .pin{position:sticky;top:0;height:100vh;overflow:hidden;background:var(--sbg);color:var(--sfg);transition:background .9s,color .9s}
+.stage .pin{position:sticky;top:0;height:100vh;overflow:hidden;touch-action:pan-y;cursor:grab;background:var(--sbg);color:var(--sfg);transition:background .9s,color .9s}
 .stage[data-theme=noite]{--sbg:#0c0b09;--sfg:#f4f1ea;--glass:rgba(255,255,255,.06);--gb:rgba(255,255,255,.12);--gtx:#bdb6aa;--line:rgba(255,255,255,.28)}
 .stage[data-theme=ambar]{--sbg:radial-gradient(120% 90% at 70% 30%,var(--accent),var(--accent2) 70%,#7a3400);--sfg:#1a1208;--glass:rgba(255,255,255,.22);--gb:rgba(255,255,255,.4);--gtx:#3a2a14;--line:rgba(26,18,8,.4)}
 .stage[data-theme=nevoa]{--sbg:#eeece7;--sfg:#141210;--glass:rgba(255,255,255,.72);--gb:rgba(0,0,0,.07);--gtx:#6d675d;--line:rgba(0,0,0,.2)}
@@ -486,7 +486,13 @@ function main(){
   const vis = $('visual');
   vis.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; vis.setPointerCapture(e.pointerId); });
   vis.addEventListener('pointermove', e => { if (!dragging) return; spinVel += (e.clientX - lastX)*.004; lastX = e.clientX; });
-  addEventListener('pointerup', () => dragging = false);
+  /* a máquina também gira arrastando para o lado */
+  let clipVel = 0, clipSpin = 0, clipDrag = false, clipX = 0;
+  const pinEl = $('pin');
+  pinEl.addEventListener('pointerdown', e => { if (e.target.closest('a,button')) return; clipDrag = true; clipX = e.clientX; });
+  pinEl.addEventListener('pointermove', e => { if (!clipDrag) return; clipVel += (e.clientX - clipX)*.004; clipX = e.clientX; });
+  addEventListener('pointerup', () => { dragging = false; clipDrag = false; });
+  addEventListener('pointercancel', () => { dragging = false; clipDrag = false; });
   addEventListener('mousemove', e => { mx = e.clientX/innerWidth - .5; my = e.clientY/innerHeight - .5; });
 
   const stage = $('servicos'), pin = $('pin'), feats = [...document.querySelectorAll('.feat')], paths = [...document.querySelectorAll('#lines path')];
@@ -513,6 +519,7 @@ function main(){
     const k = 1 - Math.exp(-dt*14); /* suaviza a rolagem (no celular ela chega aos saltos) */
     sHero += (clamp(scrollY/innerHeight) - sHero)*k; const heroP = sHero;
     spinVel *= .94; spin += spinVel + (reduce ? 0 : dt*.35);
+    clipVel *= .94; clipSpin += clipVel;
     const cs = (mobile ? .4 : .62)*visH/3.9;
     chairWrap.scale.setScalar(cs);
     chairWrap.position.set(mobile ? 0 : visW*.22, (mobile ? sy(innerHeight*.33) : -visH*.06) + heroP*visH*1.05, 0);
@@ -540,7 +547,7 @@ function main(){
       lerp(0, mobile ? 0 : -visW*.08, zoom),
       mobile ? lerp(lerp(-visH*.9, baseY, enter), gapY, zoom) : lerp(-visH*.9, baseY, enter) - zoom*ks*1.1,
       0);
-    clipWrap.rotation.set(lerp(.5, .15, enter) + zoom*.85 - my*.15, (1 - enter)*-2.4 + p*Math.PI*2*(1 - zoom) + mx*.4, lerp(.9, .28, enter)*(1 - zoom));
+    clipWrap.rotation.set(lerp(.5, .15, enter) + zoom*.85 - my*.15, (1 - enter)*-2.4 + p*Math.PI*2*(1 - zoom) + mx*.4 + clipSpin, lerp(.9, .28, enter)*(1 - zoom));
 
     /* linhas dos serviços saem da máquina */
     v3.set(0, 0, 0); clipWrap.localToWorld(v3); v3.project(camera);
