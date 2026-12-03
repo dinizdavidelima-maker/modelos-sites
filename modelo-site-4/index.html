@@ -519,11 +519,18 @@ function main(){
     const enter = ease(clamp(p/.16)), zoom = ease(clamp((p - .74)/.16)), motor = (p > .18 && p < .72 && !reduce) ? 1 : 0;
     const ks = (mobile ? .34 : .5)*visH/2.9;
     clipWrap.visible = onStage;
-    clipWrap.scale.setScalar(ks*(1 + zoom*.7));
+    /* no celular, no fim, a máquina cabe no vão entre o título e o cartão */
+    let gapY = 0, gapS = 1;
+    if (mobile) {
+      const hb = stage.querySelector('.head').getBoundingClientRect().bottom, ct = callout.getBoundingClientRect().top;
+      gapY = sy((hb + ct)/2);
+      gapS = Math.min(1, (ct - hb - 24)/(ks*3.4*innerHeight/visH));
+    }
+    clipWrap.scale.setScalar(ks*(mobile ? lerp(1, gapS, zoom) : 1 + zoom*.7));
     const baseY = mobile ? sy(innerHeight*.4) : sy(innerHeight*.56);
     clipWrap.position.set(
-      lerp(0, mobile ? 0 : -visW*.08, zoom) + motor*Math.sin(t*95)*.012,
-      lerp(-visH*.9, baseY, enter) - zoom*ks*1.1 + motor*Math.cos(t*80)*.012,
+      lerp(0, mobile ? 0 : -visW*.08, zoom),
+      mobile ? lerp(lerp(-visH*.9, baseY, enter), gapY, zoom) : lerp(-visH*.9, baseY, enter) - zoom*ks*1.1,
       0);
     clipWrap.rotation.set(lerp(.5, .15, enter) + zoom*.85 - my*.15, (1 - enter)*-2.4 + p*Math.PI*2*(1 - zoom) + mx*.4, lerp(.9, .28, enter)*(1 - zoom));
 
