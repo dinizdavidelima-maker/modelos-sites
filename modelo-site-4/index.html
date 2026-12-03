@@ -82,7 +82,7 @@ nav .cta{background:var(--accent);color:#141210;font-weight:700;font-size:.8rem;
 
 /* palco travado */
 .stage{position:relative;height:520vh}
-.stage .pin{position:sticky;top:0;height:100vh;overflow:hidden;background:var(--sbg);color:var(--sfg);transition:background .9s,color .9s}
+.stage .pin{position:sticky;top:0;height:100vh;overflow:hidden;touch-action:pan-y;cursor:grab;background:var(--sbg);color:var(--sfg);transition:background .9s,color .9s}
 .stage[data-theme=noite]{--sbg:#0c0b09;--sfg:#f4f1ea;--glass:rgba(255,255,255,.06);--gb:rgba(255,255,255,.12);--gtx:#bdb6aa;--line:rgba(255,255,255,.28)}
 .stage[data-theme=ambar]{--sbg:radial-gradient(120% 90% at 70% 30%,var(--accent),var(--accent2) 70%,#7a3400);--sfg:#1a1208;--glass:rgba(255,255,255,.22);--gb:rgba(255,255,255,.4);--gtx:#3a2a14;--line:rgba(26,18,8,.4)}
 .stage[data-theme=nevoa]{--sbg:#eeece7;--sfg:#141210;--glass:rgba(255,255,255,.72);--gb:rgba(0,0,0,.07);--gtx:#6d675d;--line:rgba(0,0,0,.2)}
@@ -486,27 +486,40 @@ function main(){
   const vis = $('visual');
   vis.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; vis.setPointerCapture(e.pointerId); });
   vis.addEventListener('pointermove', e => { if (!dragging) return; spinVel += (e.clientX - lastX)*.004; lastX = e.clientX; });
-  addEventListener('pointerup', () => dragging = false);
+  /* a máquina também gira arrastando para o lado */
+  let clipVel = 0, clipSpin = 0, clipDrag = false, clipX = 0;
+  const pinEl = $('pin');
+  pinEl.addEventListener('pointerdown', e => { if (e.target.closest('a,button')) return; clipDrag = true; clipX = e.clientX; });
+  pinEl.addEventListener('pointermove', e => { if (!clipDrag) return; clipVel += (e.clientX - clipX)*.004; clipX = e.clientX; });
+  addEventListener('pointerup', () => { dragging = false; clipDrag = false; });
+  addEventListener('pointercancel', () => { dragging = false; clipDrag = false; });
   addEventListener('mousemove', e => { mx = e.clientX/innerWidth - .5; my = e.clientY/innerHeight - .5; });
 
   const stage = $('servicos'), pin = $('pin'), feats = [...document.querySelectorAll('.feat')], paths = [...document.querySelectorAll('#lines path')];
   const callout = $('callout'), nav = $('nav'), bento = $('casa'), final = $('final');
   const sections = ['inicio', 'servicos', 'casa'].map(id => $(id));
-  let phase = null, lastActive = null, prev = performance.now();
+  let phase = null, lastActive = null, prev = performance.now(), sHero = 0, sP = 0;
   const v3 = new THREE.Vector3();
 
-  function onResize(){ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); lastActive = null; }
+  let lastW = innerWidth, lastH = innerHeight;
+  function onResize(){
+    /* no celular a barra de endereço muda a altura ao rolar: ignora para não dar pulos */
+    if (innerWidth === lastW && Math.abs(innerHeight - lastH) < 160) return;
+    lastW = innerWidth; lastH = innerHeight;
+    renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); lastActive = null; }
   addEventListener('resize', onResize);
 
   function frame(now){
     const dt = Math.min((now - prev)/1000, .05); prev = now; const t = reduce ? 0 : now/1000;
     const mobile = innerWidth < 860;
     const visH = 2*camera.position.z*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)), visW = visH*camera.aspect;
-    const sy = y => visH*(.5 - y/innerHeight); /* posição na tela (px) -> mundo */
+    const sy = y => visH*(.5 - y/lastH); /* posição na tela (px) -> mundo */
 
     /* cadeira no topo */
-    const heroP = clamp(scrollY/innerHeight);
+    const k = 1 - Math.exp(-dt*14); /* suaviza a rolagem (no celular ela chega aos saltos) */
+    sHero += (clamp(scrollY/innerHeight) - sHero)*k; const heroP = sHero;
     spinVel *= .94; spin += spinVel + (reduce ? 0 : dt*.35);
+    clipVel *= .94; clipSpin += clipVel;
     const cs = (mobile ? .4 : .62)*visH/3.9;
     chairWrap.scale.setScalar(cs);
     chairWrap.position.set(mobile ? 0 : visW*.22, (mobile ? sy(innerHeight*.33) : -visH*.06) + heroP*visH*1.05, 0);
@@ -514,7 +527,7 @@ function main(){
     chairWrap.visible = heroP < 1;
 
     /* máquina no palco */
-    const r = stage.getBoundingClientRect(), total = stage.offsetHeight - innerHeight, p = clamp(-r.top/total);
+    const r = stage.getBoundingClientRect(), total = stage.offsetHeight - innerHeight; sP += (clamp(-r.top/total) - sP)*k; const p = sP;
     const onStage = r.top < innerHeight && r.bottom > 0;
     const enter = ease(clamp(p/.16)), zoom = ease(clamp((p - .74)/.16)), motor = (p > .18 && p < .72 && !reduce) ? 1 : 0;
     const ks = (mobile ? .34 : .5)*visH/2.9;
@@ -524,19 +537,21 @@ function main(){
     if (mobile) {
       const hb = stage.querySelector('.head').getBoundingClientRect().bottom, ct = callout.getBoundingClientRect().top;
       gapY = sy((hb + ct)/2);
-      gapS = Math.min(1, (ct - hb - 24)/(ks*3.4*innerHeight/visH));
+      gapS = Math.min(1, (ct - hb - 24)/(ks*3.4*lastH/visH));
     }
-    clipWrap.scale.setScalar(ks*(mobile ? lerp(1, gapS, zoom) : 1 + zoom*.7));
+    const cardIn = clamp((p - .8)/.06); /* no celular a máquina some quando o cartão aparece */
+    clipWrap.scale.setScalar(ks*(mobile ? lerp(1, gapS, zoom)*(1 - cardIn) : 1 + zoom*.7));
+    if (mobile && cardIn >= 1) clipWrap.visible = false;
     const baseY = mobile ? sy(innerHeight*.4) : sy(innerHeight*.56);
     clipWrap.position.set(
       lerp(0, mobile ? 0 : -visW*.08, zoom),
       mobile ? lerp(lerp(-visH*.9, baseY, enter), gapY, zoom) : lerp(-visH*.9, baseY, enter) - zoom*ks*1.1,
       0);
-    clipWrap.rotation.set(lerp(.5, .15, enter) + zoom*.85 - my*.15, (1 - enter)*-2.4 + p*Math.PI*2*(1 - zoom) + mx*.4, lerp(.9, .28, enter)*(1 - zoom));
+    clipWrap.rotation.set(lerp(.5, .15, enter) + zoom*.85 - my*.15, (1 - enter)*-2.4 + p*Math.PI*2*(1 - zoom) + mx*.4 + clipSpin, lerp(.9, .28, enter)*(1 - zoom));
 
     /* linhas dos serviços saem da máquina */
     v3.set(0, 0, 0); clipWrap.localToWorld(v3); v3.project(camera);
-    const ax = (v3.x + 1)/2*innerWidth, ay = (1 - v3.y)/2*innerHeight;
+    const ax = (v3.x + 1)/2*innerWidth, ay = (1 - v3.y)/2*lastH;
     const pr = pin.getBoundingClientRect(), out = clamp((p - .68)/.06);
     feats.forEach((f, i) => {
       const a = clamp((p - .17 - i*.07)/.07)*(1 - out);
